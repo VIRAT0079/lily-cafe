@@ -1,0 +1,55 @@
+@import "tailwindcss";
+
+@theme {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-surface: var(--surface);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-accent: var(--accent);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Playfair Display", ui-serif, Georgia, serif;
+  --font-accent: "Josefin Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-heading: "Cormorant Garamond", ui-serif, Georgia, serif;
+}
+
+@layer base {
+  :root {
+    --background: #FAF5F0;
+    --foreground: #2C2C2C;
+    --surface: #F0E8DC;
+    --primary: #D47983;
+    --primary-foreground: #FFFFFF;
+    --secondary: #6B7C5C;
+    --accent: #E8C9B0;
+    --muted: #E5DCD0;
+    --muted-foreground: #6B6B6B;
+  }
+
+  .dark {
+    --background: #1A1412;
+    --foreground: #F5EDE0;
+    --surface: #2A201C;
+    --primary: #F2A7B0;
+    --primary-foreground: #1A1412;
+    --secondary: #8BA37A;
+    --accent: #E8C9B0;
+    --muted: #3A2E2A;
+    --muted-foreground: #A39A90;
+  }
+
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    transition: background-color 0.3s ease, color 0.3s ease;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    font-family: var(--font-serif);
+  }
+}
