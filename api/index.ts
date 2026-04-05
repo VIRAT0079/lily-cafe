@@ -3,11 +3,37 @@ import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import { createClient } from '@supabase/supabase-js';
 import nodemailer from 'nodemailer';
+import helmet from 'helmet';
+import { rateLimit } from 'express-rate-limit';
 
 const app = express();
+
+// Use helmet for security headers (XSS, HSTS, etc.)
+app.use(helmet());
 app.use(express.json());
 
-const JWT_SECRET = process.env.JWT_SECRET || 'super-secret-lily-key';
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET && process.env.NODE_ENV === 'production') {
+  throw new Error('JWT_SECRET is required in production environment');
+}
+const SECRET = JWT_SECRET || 'dev-only-secret-key';
+
+// Rate limiters
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 5, // Limit each IP to 5 login attempts per window
+  message: { error: 'Too many login attempts, please try again after 15 minutes' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const submissionLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000, // 1 hour
+  max: 10, // Limit each IP to 10 submissions per hour
+  message: { error: 'Too many requests, please try again later' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
 
 const supabase = createClient(
   process.env.SUPABASE_URL!,
@@ -39,7 +65,7 @@ const sendNotificationEmail = async (subject: string, text: string) => {
 const auth = (req: express.Request, res: express.Response, next: express.NextFunction) => {
   const token = req.headers['authorization']?.split(' ')[1];
   if (!token) return res.sendStatus(401);
-  jwt.verify(token, JWT_SECRET, (err: any, user: any) => {
+  jwt.verify(token, SECRET, (err: any, user: any) => {
     if (err) return res.sendStatus(403);
     (req as any).user = user;
     next();
@@ -48,11 +74,14 @@ const auth = (req: express.Request, res: express.Response, next: express.NextFun
 
 // ─── Public Routes ────────────────────────────────────────────────────────────
 
-app.post('/api/admin/login', async (req, res) => {
+app.post('/api/admin/login', loginLimiter, async (req, res) => {
   const { username, password } = req.body;
+  if (typeof username !== 'string' || typeof password !== 'string') {
+    return res.status(400).json({ error: 'Invalid input' });
+  }
   const { data: user } = await supabase.from('admin_users').select('*').eq('username', username).single();
   if (user && bcrypt.compareSync(password, user.password_hash)) {
-    const token = jwt.sign({ id: user.id, username: user.username }, JWT_SECRET, { expiresIn: '24h' });
+    const token = jwt.sign({ id: user.id, username: user.username }, SECRET, { expiresIn: '24h' });
     res.json({ token });
   } else {
     res.status(401).json({ error: 'Invalid credentials' });
@@ -108,16 +137,32 @@ app.get('/api/blog/:slug', async (req, res) => {
   else res.status(404).json({ error: 'Not found' });
 });
 
-app.post('/api/reservations', async (req, res) => {
+app.post('/api/reservations', submissionLimiter, async (req, res) => {
   const { name, phone, date, time, guests, special_requests } = req.body;
+
+  // Basic validation
+  if (!name || name.length > 100 || !phone || phone.length > 20) {
+    return res.status(400).json({ error: 'Invalid name or phone' });
+  }
+
   const { data, error } = await supabase.from('reservations').insert({ name, phone, date, time, guests, special_requests }).select('id').single();
   if (error) return res.status(500).json({ error: 'Failed to create reservation' });
   sendNotificationEmail('New Reservation - Lily Cafe', `Name: ${name}\nPhone: ${phone}\nDate: ${date}\nTime: ${time}\nGuests: ${guests}\nNotes: ${special_requests || 'None'}`);
   res.json({ id: data.id, status: 'Pending' });
 });
 
-app.post('/api/contact', async (req, res) => {
+app.post('/api/contact', submissionLimiter, async (req, res) => {
   const { name, email, phone, message } = req.body;
+
+  // Basic validation
+  if (!name || name.length > 100 || !email || email.length > 100 || !message || message.length > 2000) {
+    return res.status(400).json({ error: 'Invalid input length' });
+  }
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  if (!emailRegex.test(email)) {
+    return res.status(400).json({ error: 'Invalid email format' });
+  }
+
   const { data, error } = await supabase.from('contact_messages').insert({ name, email, phone, message }).select('id').single();
   if (error) return res.status(500).json({ error: 'Failed to send message' });
   sendNotificationEmail('New Contact Message - Lily Cafe', `Name: ${name}\nEmail: ${email}\nPhone: ${phone || 'N/A'}\nMessage:\n${message}`);
